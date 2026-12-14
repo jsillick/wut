@@ -48,7 +48,8 @@ typedef enum UHSHandleState
 
 /* Minimum size of UhsConfig::buffer. It is split into 0x454 byte
  * blocks and every pending async request uses one, so a larger buffer provides
- * more of them. IOSU might have its own limit on pending requests. */
+ * more of them: 3 fit in the minimum size, and 16 pending bulk requests worked
+ * with a size of 0x10000. IOSU might have its own limit on pending requests. */
 #define UHS_CONFIG_BUFFER_SIZE 0x137f
 
 struct WUT_PACKED UhsConfig
@@ -84,7 +85,8 @@ WUT_CHECK_SIZE(UhsHandle, 0x18);
 #define ENDPOINT_TRANSFER_OUT 1
 #define ENDPOINT_TRANSFER_IN  2
 
-/* Timeouts are in microseconds. Requests which time out return 0xffdeffc5.
+/* Timeouts are in microseconds, unlike the milliseconds of e.g. libusb. Requests
+ * which time out return 0xffdeffc5.
  * Special timeout values: */
 #define TIMEOUT_NONE          -1
 
@@ -298,6 +300,14 @@ UhsAdministerDevice(UhsHandle *handle,
                     UHSAdminDevType type,
                     int32_t arg3);
 
+/* Enable, disable or cancel the requests of endpoints. Endpoints other than
+ * endpoint 0 must be enabled before they can be used.
+ *
+ * Enabled endpoints seem to slow down the others on the same device even when
+ * they are idle, so disable those which are not needed during fast transfers.
+ * Measured with a high speed device streaming 31 MB/s from a bulk endpoint: it
+ * lost data in 3.1% of the video frames with two bulk OUT endpoints and an
+ * interrupt endpoint enabled but idle, and in 0.1% with them disabled. */
 UHSStatus
 UhsAdministerEndpoint(UhsHandle *handle,
                       uint32_t if_handle,
@@ -383,7 +393,9 @@ UhsSubmitBulkRequest(UhsHandle *handle,
                      int32_t timeout);
 
 /* Submit a bulk request to an endpoint without waiting for it.
- * callback must not be NULL. */
+ * callback must not be NULL.
+ * There is no timeout, use UHS_ADMIN_EP_CANCEL to stop a pending request. Make
+ * sure that none are left before exiting: the console froze otherwise. */
 UHSStatus
 UhsSubmitBulkRequestAsync(UhsHandle *handle,
                           uint32_t if_handle,
